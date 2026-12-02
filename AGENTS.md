@@ -101,10 +101,33 @@ has its own, separate version which is deliberately **not** touched for add-on r
 
 ## Before opening a pull request
 
-1. `npm run build` in `wled_matrix_manager/frontend` (includes `tsc`)
-2. `ruff check .` in `wled_matrix_manager/backend`
-3. For dependency changes: build the add-on image
-   (`bash scripts/ha-stack.sh apps rebuild local_wled_matrix_manager`) and check the logs.
+**Backend Python** (from `wled_matrix_manager/backend`):
+```bash
+venv/bin/python -m ruff format .              # Format code
+venv/bin/python -m ruff check . --diff        # Lint check
+venv/bin/python -m pyright                    # Type check (strict mode)
+venv/bin/python -m pytest tests/ -v           # Run tests
+```
+
+**Frontend** (from `wled_matrix_manager/frontend`):
+```bash
+npm run build                # Type check + production build
+npm run lint                 # Biome linting
+```
+
+**Add-on** (optional, but recommended):
+```bash
+bash scripts/ha-stack.sh apps rebuild local_wled_matrix_manager
+bash scripts/ha-stack.sh logs local_wled_matrix_manager
+```
+
+**CI will automatically run:**
+- `Python Lint Backend` (Ruff)
+- `Python Type Check` (Pyright)
+- `Python Unit Tests` (pytest)
+- `lint` (Home Assistant Linter)
+
+All status checks must be green before merge.
 
 ## Gotchas
 

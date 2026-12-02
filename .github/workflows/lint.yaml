@@ -39,3 +39,76 @@ jobs:
         uses: frenck/action-addon-linter@v2.21
         with:
           path: "./${{ matrix.path }}"
+
+  python-lint:
+    name: Python Lint Backend
+    runs-on: ubuntu-latest
+    steps:
+      - name: ⤵️ Check out code from GitHub
+        uses: actions/checkout@v7
+
+      - name: 🐍 Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 📦 Install Ruff
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff
+
+      - name: 🚀 Run Ruff Check
+        run: |
+          cd wled_matrix_manager/backend
+          ruff check . --diff
+
+      - name: 🎨 Run Ruff Format Check
+        run: |
+          cd wled_matrix_manager/backend
+          ruff format --check .
+
+  python-typecheck:
+    name: Python Type Check (Pyright)
+    runs-on: ubuntu-latest
+    steps:
+      - name: ⤵️ Check out code from GitHub
+        uses: actions/checkout@v7
+
+      - name: 🐍 Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 📦 Install dependencies
+        run: |
+          cd wled_matrix_manager/backend
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: 🚀 Run Pyright
+        run: |
+          cd wled_matrix_manager/backend
+          python -m pyright
+
+  python-tests:
+    name: Python Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: ⤵️ Check out code from GitHub
+        uses: actions/checkout@v7
+
+      - name: 🐍 Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: 📦 Install dependencies
+        run: |
+          cd wled_matrix_manager/backend
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      - name: 🧪 Run pytest
+        run: |
+          cd wled_matrix_manager/backend
+          python -m pytest tests/ -v --cov=app

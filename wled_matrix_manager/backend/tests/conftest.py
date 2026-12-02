@@ -4,6 +4,7 @@ import sys  # noqa: E402 – needed before path manipulation
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -18,8 +19,8 @@ from main import app  # noqa: E402
 
 
 @pytest.fixture(scope="function")
-async def test_db():
-    """Create an in-memory SQLite database for testing."""
+async def test_db_engine():
+    """Create an in-memory SQLite database engine for testing."""
     engine = create_async_engine(
         "sqlite+aiosqlite:///:memory:",
         connect_args={"check_same_thread": False},
@@ -29,7 +30,18 @@ async def test_db():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    async_session = sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    yield engine
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+
+    await engine.dispose()
+
+
+@pytest.fixture(scope="function")
+async def test_db(test_db_engine):
+    """Create an in-memory SQLite database for testing."""
+    async_session = sessionmaker(test_db_engine, class_=AsyncSession, expire_on_commit=False)
 
     async def override_get_session():
         async with async_session() as session:
@@ -39,7 +51,10 @@ async def test_db():
 
     yield async_session
 
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+    app.dependency_overrides.clear()
 
-    await engine.dispose()
+
+@pytest.fixture(scope="function")
+def client(test_db):
+    """Get a FastAPI TestClient with test database."""
+    return TestClient(app)

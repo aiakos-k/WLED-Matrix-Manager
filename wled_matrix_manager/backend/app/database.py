@@ -4,6 +4,7 @@ Async SQLite database setup using SQLAlchemy 2.0
 
 import logging
 import os
+from collections.abc import AsyncGenerator
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -24,7 +25,7 @@ class Base(DeclarativeBase):
     pass
 
 
-async def init_db():
+async def init_db() -> None:
     """Create all tables and run migrations for new columns."""
     os.makedirs(DB_DIR, exist_ok=True)
     async with engine.begin() as conn:
@@ -44,7 +45,7 @@ async def init_db():
                 logger.debug(f"Migration skipped for {table}.{column}: {e}")
 
 
-async def get_session() -> AsyncSession:
+async def get_session() -> AsyncGenerator[AsyncSession, None]:
     """Get a database session"""
     async with async_session() as session:
         yield session

@@ -4,7 +4,7 @@ SQLAlchemy models and Pydantic schemas for WLED Matrix Manager
 
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import (
     JSON,
     Boolean,
@@ -136,6 +136,8 @@ class DeviceUpdate(BaseModel):
 
 
 class DeviceResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     ip_address: str
@@ -148,9 +150,6 @@ class DeviceResponse(BaseModel):
     scale_mode: str = "stretch"
     is_active: bool
     is_healthy: bool | None = None
-
-    class Config:
-        from_attributes = True
 
 
 class FrameData(BaseModel):
@@ -186,6 +185,8 @@ class SceneUpdate(BaseModel):
 
 
 class SceneResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     name: str
     description: str | None = None
@@ -197,9 +198,6 @@ class SceneResponse(BaseModel):
     frame_count: int
     device_ids: list[int] = []
     frames: list[FrameData] = []
-
-    class Config:
-        from_attributes = True
 
 
 class PlaybackRequest(BaseModel):

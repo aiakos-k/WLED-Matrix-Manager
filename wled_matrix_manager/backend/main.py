@@ -9,12 +9,13 @@ import logging
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 from starlette.responses import Response
-from starlette.types import Scope
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.database import init_db
 from app.ha_client import get_ha_client
@@ -68,12 +69,12 @@ class PathNormalizationMiddleware:
     Works for both HTTP and WebSocket scope types.
     """
 
-    def __init__(self, app):
+    def __init__(self, app: ASGIApp) -> None:
         self.app = app
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] in ("http", "websocket"):
-            path = scope["path"]
+            path: str = scope["path"]  # type: ignore[assignment]
             while "//" in path:
                 path = path.replace("//", "/")
             scope["path"] = path
@@ -100,7 +101,7 @@ async def websocket_endpoint(websocket: WebSocket):
     try:
         while True:
             data = await websocket.receive_text()
-            msg = json.loads(data)
+            msg: dict[str, Any] = json.loads(data)
             action = msg.get("action")
 
             if action == "preview_frame":
@@ -116,11 +117,11 @@ async def websocket_endpoint(websocket: WebSocket):
                 await websocket.send_json({"type": "ack", "action": "preview_frame"})
 
             elif action == "playback_status":
-                status = get_all_playback_status()
+                status: dict[str, Any] = get_all_playback_status()
                 await websocket.send_json({"type": "playback_status", "data": status})
 
             else:
-                result = await ha_client.handle_message(data)
+                result: dict[str, Any] = await ha_client.handle_message(data)
                 await websocket.send_json(result)
 
     except WebSocketDisconnect:
@@ -149,8 +150,8 @@ class SPAStaticFiles(StaticFiles):
 
     def file_response(
         self,
-        full_path,
-        stat_result,
+        full_path: str,
+        stat_result: Any,
         scope: Scope,
         status_code: int = 200,
     ) -> Response:

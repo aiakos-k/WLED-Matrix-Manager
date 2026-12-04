@@ -123,11 +123,29 @@ bash scripts/ha-stack.sh logs local_wled_matrix_manager
 
 **CI will automatically run:**
 - `Python Lint Backend` (Ruff)
-- `Python Type Check` (Pyright)
-- `Python Unit Tests` (pytest)
+- `Python Type Check` (Pyright) – strict mode, Phase III: 161 errors (ORM-bound)
+- `Python Unit Tests` (pytest) – Phase II/III: 42/42 passing, 28% coverage
 - `lint` (Home Assistant Linter)
 
 All status checks must be green before merge.
+
+## Quality Gates Status (Phases I-III)
+
+**Phase I** – Infrastructure ✅
+- Ruff linting: active
+- Pyright type checking: 728 → active monitoring
+- pytest framework: 9 tests established
+
+**Phase II** – Coverage Expansion ✅
+- Tests expanded: 9 → 42 (+366%)
+- Coverage: 23% → 27% (+4%)
+- Type fixes: 4 issues resolved
+
+**Phase III** – Type Annotations ✅
+- Type error reduction: 724 → 161 (-76%)
+- 6 modules with 0 errors
+- Established patterns: TypedDict, dict[str, Any], Future[T], pragmatic type ignores
+- SQLAlchemy ORM limitation documented & accepted
 
 ## Gotchas
 

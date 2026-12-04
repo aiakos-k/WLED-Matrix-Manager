@@ -7,6 +7,7 @@ import asyncio
 import logging
 import threading
 import time
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -15,15 +16,18 @@ playback_lock = threading.Lock()
 
 
 def upscale_pixel_data(
-    pixel_data: dict, target_width: int, target_height: int, mode: str = "stretch"
-) -> dict:
+    pixel_data: dict[str, Any],
+    target_width: int,
+    target_height: int,
+    mode: str = "stretch",
+) -> dict[str, Any]:
     """
     Scale pixel data from scene resolution to device resolution.
     Modes: 'stretch', 'tile', 'center', 'none'
     """
-    source_width = pixel_data.get("width", 16)
-    source_height = pixel_data.get("height", 16)
-    source_pixels = pixel_data.get("pixels", [])
+    source_width: int = pixel_data.get("width", 16) or 16
+    source_height: int = pixel_data.get("height", 16) or 16
+    source_pixels: list[dict[str, Any]] = pixel_data.get("pixels", []) or []
 
     if source_width == target_width and source_height == target_height:
         return pixel_data
@@ -34,11 +38,13 @@ def upscale_pixel_data(
     scale_x = target_width / source_width
     scale_y = target_height / source_height
 
-    source_pixel_map = {}
+    source_pixel_map: dict[int, Any] = {}
     for pixel in source_pixels:
-        source_pixel_map[pixel.get("index")] = pixel.get("color", [0, 0, 0])
+        idx = pixel.get("index")
+        if isinstance(idx, int):
+            source_pixel_map[idx] = pixel.get("color", [0, 0, 0])
 
-    upscaled_pixels = []
+    upscaled_pixels: list[dict[str, Any]] = []
 
     if mode == "stretch":
         # Check if integer scale is possible first
@@ -93,7 +99,13 @@ def upscale_pixel_data(
 class ScenePlayback:
     """Manages threaded playback of a scene on devices"""
 
-    def __init__(self, scene_id: int, devices_info: list, frames: list, loop_mode: str = "once"):
+    def __init__(
+        self,
+        scene_id: int,
+        devices_info: list[dict[str, Any]],
+        frames: list[dict[str, Any]],
+        loop_mode: str = "once",
+    ) -> None:
         self.scene_id = scene_id
         self.devices_info = devices_info
         self.frames = frames
@@ -230,12 +242,17 @@ class ScenePlayback:
                 active_playbacks.pop(self.scene_id, None)
 
 
-def start_scene_playback(scene_id: int, devices_info: list, frames: list, loop_mode: str = "once"):
+def start_scene_playback(
+    scene_id: int,
+    devices_info: list[dict[str, Any]],
+    frames: list[dict[str, Any]],
+    loop_mode: str = "once",
+) -> None:
     target_ips = {d.get("ip_address") for d in devices_info}
 
     with playback_lock:
         # Stop any other scene already playing on any of these devices
-        conflicting = []
+        conflicting: list[int] = []
         for sid, pb in active_playbacks.items():
             if sid == scene_id:
                 continue
@@ -256,14 +273,14 @@ def start_scene_playback(scene_id: int, devices_info: list, frames: list, loop_m
         active_playbacks[scene_id] = playback
 
 
-def stop_scene_playback(scene_id: int):
+def stop_scene_playback(scene_id: int) -> None:
     with playback_lock:
         if scene_id in active_playbacks:
             active_playbacks[scene_id].stop()
             del active_playbacks[scene_id]
 
 
-def get_all_playback_status() -> dict:
+def get_all_playback_status() -> dict[int, dict[str, Any]]:
     with playback_lock:
         return {
             scene_id: {

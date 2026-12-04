@@ -6,6 +6,7 @@ Supports HTTP JSON API and UDP DNRGB protocols.
 import logging
 import socket
 import time
+from typing import Any
 
 import aiohttp
 
@@ -25,7 +26,7 @@ class DeviceController:
 
     @staticmethod
     async def send_json_command(
-        device_ip: str, command: dict, timeout: int = DEFAULT_TIMEOUT
+        device_ip: str, command: dict[str, Any], timeout: int = DEFAULT_TIMEOUT
     ) -> bool:
         """Send a command via WLED HTTP JSON API."""
         try:
@@ -75,13 +76,13 @@ class DeviceController:
 
     @staticmethod
     def generate_wled_command(
-        pixel_data: dict,
+        pixel_data: dict[str, Any],
         brightness: int = 128,
         on: bool = True,
         color_r: int = 100,
         color_g: int = 100,
         color_b: int = 100,
-    ) -> dict:
+    ) -> dict[str, Any]:
         """
         Generate a WLED JSON API command from pixel data.
         Uses indexed pixel format with range compression.
@@ -91,26 +92,30 @@ class DeviceController:
             brightness: Brightness 0-255 (device-level via 'bri')
             color_r/g/b: Channel intensity 0-100
         """
-        pixels = pixel_data.get("pixels", [])
+        pixels: list[dict[str, Any]] = pixel_data.get("pixels", []) or []
         color_multipliers = [color_r / 100.0, color_g / 100.0, color_b / 100.0]
 
-        led_data = []
+        led_data: list[Any] = []
         if pixels:
             sorted_pixels = sorted(pixels, key=lambda p: p.get("index", 0))
             i = 0
             while i < len(sorted_pixels):
-                current = sorted_pixels[i]
-                idx = current.get("index", 0)
-                color = current.get("color", [0, 0, 0])
+                current: dict[str, Any] = sorted_pixels[i]
+                idx: int = current.get("index", 0) or 0
+                color: list[int] = current.get("color", [0, 0, 0]) or [0, 0, 0]
                 adjusted = [int(color[c] * color_multipliers[c]) for c in range(3)]
 
                 end_i = i
                 while (
                     end_i + 1 < len(sorted_pixels)
-                    and sorted_pixels[end_i + 1].get("index", 0)
-                    == sorted_pixels[end_i].get("index", 0) + 1
+                    and (sorted_pixels[end_i + 1].get("index", 0) or 0)
+                    == (sorted_pixels[end_i].get("index", 0) or 0) + 1
                 ):
-                    next_color = sorted_pixels[end_i + 1].get("color", [0, 0, 0])
+                    next_color: list[int] = sorted_pixels[end_i + 1].get("color", [0, 0, 0]) or [
+                        0,
+                        0,
+                        0,
+                    ]
                     next_adjusted = [int(next_color[c] * color_multipliers[c]) for c in range(3)]
                     if next_adjusted == adjusted:
                         end_i += 1
@@ -122,7 +127,7 @@ class DeviceController:
                     led_data.append(adjusted)
                 else:
                     led_data.append(idx)
-                    led_data.append(sorted_pixels[end_i].get("index", 0) + 1)
+                    led_data.append((sorted_pixels[end_i].get("index", 0) or 0) + 1)
                     led_data.append(adjusted)
                 i = end_i + 1
         else:
@@ -138,10 +143,10 @@ class DeviceController:
     @staticmethod
     def send_udp_dnrgb(
         device_ip: str,
-        pixel_data: dict,
+        pixel_data: dict[str, Any],
         brightness: int = 128,
         timeout: int = UDP_TIMEOUT,
-        frame_duration: float = None,
+        frame_duration: float | None = None,
         color_r: int = 100,
         color_g: int = 100,
         color_b: int = 100,

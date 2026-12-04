@@ -11,7 +11,7 @@ import asyncio
 import json
 import logging
 import re
-from typing import Optional
+from typing import Any, Optional
 
 import aiohttp
 
@@ -37,14 +37,14 @@ def _sanitize_name(name: str) -> str:
 class HAEntitySync:
     """Creates REST switch entities and listens for HA service calls."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self._core_api_url: str = ""
         self._token: str = ""
         self._running = False
-        self._listen_task: asyncio.Task | None = None
+        self._listen_task: asyncio.Task[None] | None = None
         self._ws = None
         self._ws_session: aiohttp.ClientSession | None = None
-        self._scene_meta: dict[int, dict] = {}  # scene_id -> meta
+        self._scene_meta: dict[int, dict[str, Any]] = {}  # scene_id -> meta
 
     def _entity_id(self, scene_id: int, name: str) -> str:
         return f"switch.wled_mm_scene_{_sanitize_name(name)}"
@@ -100,16 +100,16 @@ class HAEntitySync:
 
         for scene in scenes:
             await self.register_scene(
-                scene_id=scene.id,
-                name=scene.name,
+                scene_id=scene.id,  # type: ignore[arg-type]
+                name=scene.name,  # type: ignore[arg-type]
                 frame_count=len(scene.frames),
-                matrix_width=scene.matrix_width,
-                matrix_height=scene.matrix_height,
-                loop_mode=scene.loop_mode,
+                matrix_width=scene.matrix_width,  # type: ignore[arg-type]
+                matrix_height=scene.matrix_height,  # type: ignore[arg-type]
+                loop_mode=scene.loop_mode,  # type: ignore[arg-type]
                 device_count=len(scene.devices),
                 is_playing=False,
             )
-        logger.info(f"HAEntitySync: registered {len(scenes)} REST entities")
+            logger.info(f"HAEntitySync: registered {len(scenes)} REST entities")
 
     async def _cleanup_legacy_entities(self):
         """Remove old-format switch.wled_scene_* entities left over from previous naming."""
@@ -145,8 +145,8 @@ class HAEntitySync:
         loop_mode: str = "once",
         device_count: int = 0,
         is_playing: bool = False,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         eid = self._entity_id(scene_id, name)
         self._scene_meta[scene_id] = {
             "name": name,
@@ -439,7 +439,12 @@ class HAEntitySync:
                 for f in sorted(scene.frames, key=lambda x: x.frame_index)
             ]
 
-            start_scene_playback(scene.id, devices_info, frames_data, scene.loop_mode)
+            start_scene_playback(
+                scene.id,  # type: ignore[arg-type]
+                devices_info,
+                frames_data,  # type: ignore[arg-type]
+                scene.loop_mode,  # type: ignore[arg-type]
+            )
             await self.update_scene_playing(scene_id, True)
             logger.info(f"HAEntitySync: Started scene {scene_id} via HA")
 

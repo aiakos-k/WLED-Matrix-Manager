@@ -4,9 +4,40 @@ Binary Scene Format (.ledm) - encoder and decoder.
 """
 
 import struct
+from typing import Any, TypedDict
 
 
-def binary_to_scene(binary_data: bytes) -> dict:
+class PixelData(TypedDict):
+    """Pixel color data: [R, G, B]."""
+
+    index: int
+    color: list[int]
+
+
+class FrameData(TypedDict):
+    """Frame in a scene animation."""
+
+    frame_index: int
+    duration: float
+    brightness: int
+    color_r: int
+    color_g: int
+    color_b: int
+    pixel_data: dict[str, Any]
+
+
+class SceneDict(TypedDict):
+    """Complete scene definition."""
+
+    name: str
+    description: str
+    matrix_width: int
+    matrix_height: int
+    loop_mode: str
+    frames: list[FrameData]
+
+
+def binary_to_scene(binary_data: bytes) -> SceneDict:
     """Parse .ledm binary data into a scene dictionary."""
     if len(binary_data) < 32:
         raise ValueError("Binary data too short")
@@ -42,7 +73,7 @@ def binary_to_scene(binary_data: bytes) -> dict:
     description = binary_data[offset : offset + desc_length].decode("utf-8")
     offset += desc_length + 1
 
-    frames = []
+    frames: list[FrameData] = []
     for _ in range(frame_count):
         frame_index = struct.unpack_from("<H", binary_data, offset)[0]
         offset += 2
@@ -59,7 +90,7 @@ def binary_to_scene(binary_data: bytes) -> dict:
         pixel_count = struct.unpack_from("<I", binary_data, offset)[0]
         offset += 4
 
-        pixels = []
+        pixels: list[PixelData] = []
         for _ in range(pixel_count):
             pi = struct.unpack_from("<I", binary_data, offset)[0]
             offset += 4
@@ -71,21 +102,20 @@ def binary_to_scene(binary_data: bytes) -> dict:
             offset += 1
             pixels.append({"index": pi, "color": [r, g, b]})
 
-        frames.append(
-            {
-                "frame_index": frame_index,
-                "duration": float(duration),
-                "brightness": brightness,
-                "color_r": cr,
-                "color_g": cg,
-                "color_b": cb,
-                "pixel_data": {
-                    "pixels": pixels,
-                    "width": matrix_width,
-                    "height": matrix_height,
-                },
-            }
-        )
+        frame: FrameData = {
+            "frame_index": frame_index,
+            "duration": float(duration),
+            "brightness": brightness,
+            "color_r": cr,
+            "color_g": cg,
+            "color_b": cb,
+            "pixel_data": {
+                "pixels": pixels,
+                "width": matrix_width,
+                "height": matrix_height,
+            },
+        }
+        frames.append(frame)
 
     return {
         "name": scene_name,
@@ -97,7 +127,7 @@ def binary_to_scene(binary_data: bytes) -> dict:
     }
 
 
-def scene_to_binary(scene_dict: dict) -> bytes:
+def scene_to_binary(scene_dict: SceneDict) -> bytes:
     """Convert a scene dictionary to .ledm binary format."""
     name = (scene_dict.get("name") or "").encode("utf-8")
     desc = (scene_dict.get("description") or "").encode("utf-8")

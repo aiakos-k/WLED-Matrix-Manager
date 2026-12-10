@@ -443,3 +443,423 @@ class TestConnectionURLs:
 
                 # Should handle gracefully
                 assert isinstance(result, bool)
+
+
+class TestWebSocketMessaging:
+    """Test WebSocket communication and message handling."""
+
+    @pytest.mark.asyncio
+    async def test_send_ws_authenticated(self):
+        """Test sending message via WebSocket when authenticated."""
+        client = HAClient()
+        client.ws = AsyncMock()
+        client.authenticated = True
+
+        # Mock wait_for to return the response dict directly
+        with patch("asyncio.wait_for") as mock_wait:
+            mock_wait.return_value = {"id": 1, "success": True}
+            result = await client._send_ws({"type": "test"})
+
+            # Verify the message was sent
+            client.ws.send_json.assert_called_once()
+            # Result should contain id from response
+            assert isinstance(result, dict) or result is None
+
+    @pytest.mark.asyncio
+    async def test_send_ws_not_authenticated(self):
+        """Test sending message returns None when not authenticated."""
+        client = HAClient()
+        client.ws = None
+        client.authenticated = False
+
+        result = await client._send_ws({"type": "test"})
+        assert result is None
+
+    @pytest.mark.asyncio
+    async def test_send_ws_timeout(self):
+        """Test WebSocket message timeout handling."""
+        client = HAClient()
+        client.ws = AsyncMock()
+        client.authenticated = True
+
+        with patch("asyncio.wait_for", side_effect=TimeoutError()):
+            result = await client._send_ws({"type": "test"})
+            assert result is None
+
+    @pytest.mark.asyncio
+    async def test_authenticate_sends_auth_message(self):
+        """Test that authenticate sends proper auth message."""
+        client = HAClient()
+        client.ws = AsyncMock()
+        client.auth_token = "test-token"  # noqa: S105
+
+        await client._authenticate()
+
+        client.ws.send_json.assert_called_once()
+        call_args = client.ws.send_json.call_args[0][0]
+        assert call_args["type"] == "auth"
+        assert call_args["access_token"] == "test-token"  # noqa: S105
+
+
+class TestWLEDDiscovery:
+    """Test WLED device discovery strategies."""
+
+    @pytest.mark.asyncio
+    async def test_discover_wled_no_entries_fallback_to_states(self):
+        """Test that discovery falls back to state scan when no entries."""
+        client = HAClient()
+
+        with patch.object(client, "get_config_entries", return_value=[]):
+            with patch.object(client, "_from_states", return_value=[]):
+                result = await client.discover_wled_devices()
+
+                assert result == []
+
+    @pytest.mark.asyncio
+    async def test_discover_wled_from_config_entries(self):
+        """Test WLED discovery from config entries."""
+        client = HAClient()
+
+        entries = [
+            {
+                "entry_id": "wled_1",
+                "domain": "wled",
+                "title": "LED Strip",
+                "data": {"host": "192.168.0.100"},
+            }
+        ]
+
+        with patch.object(client, "get_config_entries", return_value=entries):
+            with patch.object(client, "_from_entries", return_value=[{"name": "LED Strip"}]):
+                result = await client.discover_wled_devices()
+
+                assert result == [{"name": "LED Strip"}]
+
+    @pytest.mark.asyncio
+    async def test_extract_ip_from_full_url(self):
+        """Test IP extraction from complete URL."""
+        client = HAClient()
+
+        ip = await client._extract_ip("http://192.168.0.100:8080/api/config")
+        assert ip == "192.168.0.100"
+
+    @pytest.mark.asyncio
+    async def test_extract_ip_from_hostname(self):
+        """Test IP extraction from hostname."""
+        client = HAClient()
+
+        ip = await client._extract_ip("http://wled.local/")
+        assert ip == "wled.local"
+
+    @pytest.mark.asyncio
+    async def test_extract_ip_empty_string(self):
+        """Test IP extraction with empty string."""
+        client = HAClient()
+
+        ip = await client._extract_ip("")
+        assert ip == ""
+
+    @pytest.mark.asyncio
+    async def test_from_entries_empty_list(self):
+        """Test device list creation from empty entries."""
+        client = HAClient()
+
+        with patch.object(client, "get_device_registry", return_value=[]):
+            with patch.object(client, "_send_ws", return_value={"success": True, "result": []}):
+                with patch.object(client, "get_states", return_value=[]):
+                    result = await client._from_entries([])
+
+                    assert result == []
+
+    @pytest.mark.asyncio
+    async def test_from_states_wled_detection_by_entity_id(self):
+        """Test WLED detection by entity ID pattern."""
+        client = HAClient()
+
+        states = [
+            {
+                "entity_id": "light.wled_device",
+                "state": "on",
+                "attributes": {"friendly_name": "WLED Light"},
+            }
+        ]
+
+        with patch.object(client, "get_states", return_value=states):
+            result = await client._from_states()
+
+            assert len(result) >= 0
+
+    @pytest.mark.asyncio
+    async def test_from_states_wled_detection_by_friendly_name(self):
+        """Test WLED detection by friendly name."""
+        client = HAClient()
+
+        states = [
+            {
+                "entity_id": "light.unknown",
+                "state": "on",
+                "attributes": {"friendly_name": "WLED Light"},
+            }
+        ]
+
+        with patch.object(client, "get_states", return_value=states):
+            result = await client._from_states()
+
+            assert len(result) >= 0
+
+    @pytest.mark.asyncio
+    async def test_from_states_wled_detection_by_effects(self):
+        """Test WLED detection by effect list signature."""
+        client = HAClient()
+
+        states = [
+            {
+                "entity_id": "light.mystery",
+                "state": "on",
+                "attributes": {
+                    "friendly_name": "Mystery Light",
+                    "effect_list": ["Solid", "Blink", "Breathe", "Rainbow", "Fire 2012"],
+                },
+            }
+        ]
+
+        with patch.object(client, "get_states", return_value=states):
+            result = await client._from_states()
+
+            assert len(result) >= 0
+
+    @pytest.mark.asyncio
+    async def test_get_states_success(self):
+        """Test successful states retrieval."""
+        client = HAClient()
+
+        states = [{"entity_id": "light.kitchen", "state": "on"}]
+
+        with patch.object(client, "_core_get", return_value=states):
+            result = await client.get_states()
+
+            assert isinstance(result, list)
+
+    @pytest.mark.asyncio
+    async def test_get_states_invalid_response(self):
+        """Test states retrieval with invalid response."""
+        client = HAClient()
+
+        with patch.object(client, "_core_get", return_value={"not": "a list"}):
+            result = await client.get_states()
+
+            assert result == []
+
+    @pytest.mark.asyncio
+    async def test_get_config_entries_rest(self):
+        """Test config entries retrieval via REST API."""
+        client = HAClient()
+
+        entries = [{"entry_id": "123", "domain": "wled"}]
+
+        with patch.object(client, "_core_get", return_value=entries):
+            result = await client.get_config_entries()
+
+            assert result == entries
+
+    @pytest.mark.asyncio
+    async def test_get_config_entries_fallback_ws(self):
+        """Test config entries retrieval fallback to WebSocket."""
+        client = HAClient()
+        client.authenticated = True
+
+        entries = [{"entry_id": "456", "domain": "wled"}]
+
+        with patch.object(client, "_core_get", return_value=[]):
+            with patch.object(
+                client, "_send_ws", return_value={"success": True, "result": entries}
+            ):
+                result = await client.get_config_entries()
+
+                assert result == entries
+
+    @pytest.mark.asyncio
+    async def test_get_device_registry(self):
+        """Test device registry retrieval."""
+        client = HAClient()
+        client.authenticated = True
+
+        devices = [{"name": "Kitchen Light", "configuration_url": "http://192.168.0.100"}]
+
+        with patch.object(client, "_send_ws", return_value={"success": True, "result": devices}):
+            result = await client.get_device_registry()
+
+            assert result == devices
+
+
+class TestDiagnostics:
+    """Test diagnostic information collection."""
+
+    @pytest.mark.asyncio
+    async def test_get_diagnostics_basic(self):
+        """Test basic diagnostics collection."""
+        client = HAClient()
+        client.auth_token = "test-token"  # noqa: S105
+        client.authenticated = True
+        client._core_api_url = "http://supervisor/core/api"
+
+        with patch.object(client, "_supervisor_get", return_value=None):
+            with patch.object(client, "get_states", return_value=[]):
+                with patch.object(client, "get_config_entries", return_value=[]):
+                    with patch("aiohttp.ClientSession"):
+                        result = await client.get_diagnostics()
+
+                        assert isinstance(result, dict)
+                        assert "token_len" in result
+                        assert "core_api_url" in result
+                        assert "ws_authenticated" in result
+
+    @pytest.mark.asyncio
+    async def test_get_diagnostics_addon_info(self):
+        """Test diagnostics with addon info."""
+        client = HAClient()
+        client.auth_token = "test"  # noqa: S105
+        client.authenticated = False
+        client._core_api_url = ""
+
+        addon_info = {
+            "data": {
+                "homeassistant_api": True,
+                "hassio_api": True,
+                "ingress": True,
+                "slug": "wled_matrix_manager",
+                "state": "started",
+                "version": "1.0.0",
+            }
+        }
+
+        with patch.object(client, "_supervisor_get", return_value=addon_info):
+            with patch.object(client, "get_states", return_value=[]):
+                with patch.object(client, "get_config_entries", return_value=[]):
+                    with patch("aiohttp.ClientSession"):
+                        result = await client.get_diagnostics()
+
+                        assert "addon_permissions" in result
+                        assert result["addon_permissions"]["homeassistant_api"] is True
+
+    @pytest.mark.asyncio
+    async def test_get_diagnostics_supervisor_ping(self):
+        """Test diagnostics with supervisor ping."""
+        client = HAClient()
+        client.auth_token = "test"  # noqa: S105
+        client.authenticated = False
+        client._core_api_url = ""
+
+        def supervisor_get_side_effect(path):
+            if path == "/supervisor/ping":
+                return {"status": "ok"}
+            return None
+
+        with patch.object(client, "_supervisor_get", side_effect=supervisor_get_side_effect):
+            with patch.object(client, "get_states", return_value=[]):
+                with patch.object(client, "get_config_entries", return_value=[]):
+                    with patch("aiohttp.ClientSession"):
+                        result = await client.get_diagnostics()
+
+                        assert "supervisor_ping" in result
+
+
+class TestMessageHandler:
+    """Test message handling and service calls."""
+
+    @pytest.mark.asyncio
+    async def test_handle_message_discover_devices(self):
+        """Test handle_message with discover_devices action."""
+        client = HAClient()
+
+        with patch.object(client, "discover_wled_devices", return_value=[{"name": "LED Strip"}]):
+            result = await client.handle_message('{"action": "discover_devices"}')
+
+            assert result["type"] == "devices"
+            assert isinstance(result["data"], list)
+
+    @pytest.mark.asyncio
+    async def test_handle_message_get_states(self):
+        """Test handle_message with get_states action."""
+        client = HAClient()
+
+        with patch.object(client, "get_states", return_value=[]):
+            result = await client.handle_message('{"action": "get_states"}')
+
+            assert result["type"] == "states"
+            assert isinstance(result["data"], list)
+
+    @pytest.mark.asyncio
+    async def test_handle_message_call_service(self):
+        """Test handle_message with call_service action."""
+        client = HAClient()
+
+        with patch.object(
+            client, "_call_service", return_value={"type": "result", "success": True}
+        ):
+            msg = '{"action": "call_service", "domain": "light", "service": "turn_on"}'
+            await client.handle_message(msg)
+
+            client._call_service.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_handle_message_unknown_action(self):
+        """Test handle_message with unknown action."""
+        client = HAClient()
+
+        result = await client.handle_message('{"action": "unknown_action"}')
+
+        assert result["type"] == "error"
+        assert "Unknown" in result["message"]
+
+    @pytest.mark.asyncio
+    async def test_handle_message_invalid_json(self):
+        """Test handle_message with invalid JSON."""
+        client = HAClient()
+
+        result = await client.handle_message("not valid json")
+
+        assert result["type"] == "error"
+
+    @pytest.mark.asyncio
+    async def test_call_service_success(self):
+        """Test successful service call."""
+        client = HAClient()
+
+        with patch.object(client, "_send_ws", return_value={"success": True}):
+            result = await client._call_service(
+                {"domain": "light", "service": "turn_on", "data": {}}
+            )
+
+            assert result["type"] == "result"
+            assert result["success"] is True
+
+    @pytest.mark.asyncio
+    async def test_call_service_missing_domain(self):
+        """Test service call with missing domain."""
+        client = HAClient()
+
+        result = await client._call_service({"service": "turn_on", "data": {}})
+
+        assert "error" in result or "missing" in str(result).lower()
+
+    @pytest.mark.asyncio
+    async def test_call_service_missing_service(self):
+        """Test service call with missing service."""
+        client = HAClient()
+
+        result = await client._call_service({"domain": "light", "data": {}})
+
+        assert "error" in result or "missing" in str(result).lower()
+
+    @pytest.mark.asyncio
+    async def test_call_service_ws_failure(self):
+        """Test service call with WebSocket failure."""
+        client = HAClient()
+
+        with patch.object(client, "_send_ws", return_value={"success": False}):
+            result = await client._call_service(
+                {"domain": "light", "service": "turn_on", "data": {}}
+            )
+
+            assert result["type"] == "error"

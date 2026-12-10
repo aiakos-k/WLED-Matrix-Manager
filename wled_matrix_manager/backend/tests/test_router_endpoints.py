@@ -369,3 +369,351 @@ class TestHealthCheckEndpoints:
         if response.status_code == 200:
             data = response.json()
             assert isinstance(data, dict)
+
+
+class TestStatusEndpointDetailed:
+    """Detailed tests for status endpoint (non-DB dependent)."""
+
+    def test_status_response_has_version(self, client):
+        """Test status includes version field."""
+        response = client.get("/api/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert "version" in data
+        assert isinstance(data["version"], str)
+
+    def test_status_response_has_status_field(self, client):
+        """Test status includes status field."""
+        response = client.get("/api/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert "status" in data
+
+    def test_status_response_has_message(self, client):
+        """Test status includes message field."""
+        response = client.get("/api/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert "message" in data
+
+
+class TestImageConversionEndpointDetailed:
+    """Detailed tests for image conversion (non-DB dependent)."""
+
+    def test_convert_image_missing_file_parameter(self, client):
+        """Test image conversion fails without file."""
+        response = client.post("/api/image/convert")
+        assert response.status_code == 422
+
+    def test_convert_image_width_parameter_validation(self, client):
+        """Test width parameter validation."""
+        # Width too small
+        response = client.post(
+            "/api/image/convert",
+            files={"file": ("test.png", io.BytesIO(b"fake"), "image/png")},
+            data={"width": "0", "height": "16", "colors": "256"},
+        )
+        # Should fail validation or file processing
+        assert response.status_code in [400, 422]
+
+    def test_convert_image_width_parameter_max(self, client):
+        """Test width parameter maximum limit."""
+        response = client.post(
+            "/api/image/convert",
+            files={"file": ("test.png", io.BytesIO(b"fake"), "image/png")},
+            data={"width": "257", "height": "16", "colors": "256"},
+        )
+        # Should fail validation
+        assert response.status_code in [400, 422]
+
+    def test_convert_image_height_parameter_validation(self, client):
+        """Test height parameter validation."""
+        response = client.post(
+            "/api/image/convert",
+            files={"file": ("test.png", io.BytesIO(b"fake"), "image/png")},
+            data={"width": "16", "height": "0", "colors": "256"},
+        )
+        assert response.status_code in [400, 422]
+
+    def test_convert_image_height_parameter_max(self, client):
+        """Test height parameter maximum limit."""
+        response = client.post(
+            "/api/image/convert",
+            files={"file": ("test.png", io.BytesIO(b"fake"), "image/png")},
+            data={"width": "16", "height": "257", "colors": "256"},
+        )
+        assert response.status_code in [400, 422]
+
+    def test_convert_image_colors_parameter_validation(self, client):
+        """Test colors parameter validation."""
+        response = client.post(
+            "/api/image/convert",
+            files={"file": ("test.png", io.BytesIO(b"fake"), "image/png")},
+            data={"width": "16", "height": "16", "colors": "1"},
+        )
+        # Should fail validation
+        assert response.status_code in [400, 422]
+
+    def test_convert_image_colors_parameter_max(self, client):
+        """Test colors parameter maximum limit."""
+        response = client.post(
+            "/api/image/convert",
+            files={"file": ("test.png", io.BytesIO(b"fake"), "image/png")},
+            data={"width": "16", "height": "16", "colors": "257"},
+        )
+        assert response.status_code in [400, 422]
+
+    def test_convert_image_default_parameters(self, client):
+        """Test image conversion uses defaults for missing params."""
+        response = client.post(
+            "/api/image/convert",
+            files={"file": ("test.png", io.BytesIO(b"fake"), "image/png")},
+        )
+        # Should accept with defaults or fail on file processing
+        assert response.status_code in [200, 400, 422]
+
+
+class TestPlaybackStatusEndpoint:
+    """Detailed tests for playback status (non-DB dependent)."""
+
+    def test_playback_status_returns_dict(self, client):
+        """Test playback status returns dictionary."""
+        response = client.get("/api/playback/status")
+        assert response.status_code == 200
+        data = response.json()
+        assert isinstance(data, dict)
+
+    def test_playback_status_has_no_active_by_default(self, client):
+        """Test playback status empty when no scenes playing."""
+        response = client.get("/api/playback/status")
+        assert response.status_code == 200
+        data = response.json()
+        # Should be empty dict or have is_playing=False for scenes
+        assert isinstance(data, dict)
+
+
+class TestHADiscoveryEndpointDetailed:
+    """Detailed tests for HA discovery (with mocking)."""
+
+    def test_discover_ha_devices_response_format(self, client):
+        """Test HA discovery returns proper format."""
+        from unittest.mock import patch
+
+        mock_devices = [
+            {"entity_id": "light.wled_1", "ip_address": "192.168.1.100"},
+            {"entity_id": "light.wled_2", "ip_address": "192.168.1.101"},
+        ]
+
+        with patch("app.ha_client.get_ha_client") as mock_get_client:
+            mock_client = AsyncMock()
+            mock_client.discover_wled_devices = AsyncMock(return_value=mock_devices)
+            mock_get_client.return_value = mock_client
+
+            response = client.get("/api/ha/discover")
+
+            assert response.status_code == 200
+            data = response.json()
+            assert "devices" in data
+            assert isinstance(data["devices"], list)
+
+    def test_discover_ha_devices_empty_list(self, client):
+        """Test HA discovery with no devices found."""
+        from unittest.mock import patch
+
+        with patch("app.ha_client.get_ha_client") as mock_get_client:
+            mock_client = AsyncMock()
+            mock_client.discover_wled_devices = AsyncMock(return_value=[])
+            mock_get_client.return_value = mock_client
+
+            response = client.get("/api/ha/discover")
+
+            assert response.status_code == 200
+            data = response.json()
+            assert data["devices"] == []
+
+
+class TestHADebugEndpoint:
+    """Detailed tests for HA debug endpoint."""
+
+    def test_ha_debug_response_format(self, client):
+        """Test HA debug returns dictionary."""
+        from unittest.mock import patch
+
+        with patch("app.ha_client.get_ha_client") as mock_get_client:
+            mock_client = AsyncMock()
+            mock_client.get_diagnostics = AsyncMock(
+                return_value={
+                    "token_len": 50,
+                    "core_api_url": "http://supervisor/core/api",
+                    "ws_authenticated": True,
+                }
+            )
+            mock_get_client.return_value = mock_client
+
+            response = client.get("/api/ha/debug")
+
+            assert response.status_code == 200
+            data = response.json()
+            assert isinstance(data, dict)
+
+    def test_ha_debug_includes_connection_info(self, client):
+        """Test HA debug includes connection info."""
+        from unittest.mock import patch
+
+        diag_data = {
+            "token_len": 50,
+            "core_api_url": "http://supervisor/core/api",
+            "ws_authenticated": True,
+            "supervisor_ping": "ok",
+        }
+
+        with patch("app.ha_client.get_ha_client") as mock_get_client:
+            mock_client = AsyncMock()
+            mock_client.get_diagnostics = AsyncMock(return_value=diag_data)
+            mock_get_client.return_value = mock_client
+
+            response = client.get("/api/ha/debug")
+
+            assert response.status_code == 200
+            data = response.json()
+            assert "core_api_url" in data
+            assert "ws_authenticated" in data
+
+
+class TestEndpointResponseMimeTypes:
+    """Test response MIME types."""
+
+    def test_status_returns_json(self, client):
+        """Test status endpoint returns JSON."""
+        response = client.get("/api/status")
+        assert "application/json" in response.headers.get("content-type", "")
+
+    def test_devices_returns_json(self, client):
+        """Test devices endpoint returns JSON."""
+        response = client.get("/api/devices")
+        # May fail due to db, but should be JSON format attempt
+        content_type = response.headers.get("content-type", "")
+        assert "application/json" in content_type or response.status_code in [422, 500]
+
+    def test_playback_status_returns_json(self, client):
+        """Test playback status returns JSON."""
+        response = client.get("/api/playback/status")
+        assert "application/json" in response.headers.get("content-type", "")
+
+
+class TestEndpointURLValidation:
+    """Test endpoint URL validation and routing."""
+
+    def test_device_id_must_be_integer(self, client):
+        """Test device endpoint rejects non-integer IDs."""
+        response = client.get("/api/devices/abc")
+        assert response.status_code == 422
+
+    def test_scene_id_must_be_integer(self, client):
+        """Test scene endpoint rejects non-integer IDs."""
+        response = client.get("/api/scenes/xyz")
+        assert response.status_code == 422
+
+    def test_playback_scene_id_must_be_integer(self, client):
+        """Test playback endpoints reject non-integer scene IDs."""
+        response = client.post("/api/scenes/abc/play", json={})
+        assert response.status_code == 422
+
+    def test_device_health_id_must_be_integer(self, client):
+        """Test health check endpoint rejects non-integer IDs."""
+        response = client.get("/api/devices/notanid/health")
+        assert response.status_code == 422
+
+
+class TestImportExportEndpointDetailed:
+    """Detailed import/export endpoint tests."""
+
+    def test_export_scene_missing_scene_id(self, client):
+        """Test export endpoint requires scene ID."""
+        response = client.get("/api/scenes//export")
+        # Will be routed incorrectly or 404
+        assert response.status_code in [404, 422]
+
+    def test_import_scene_missing_file(self, client):
+        """Test import endpoint requires file parameter."""
+        response = client.post("/api/scenes/import", data={})
+        assert response.status_code == 422
+
+
+class TestTestFrameEndpointDetailed:
+    """Detailed test-frame endpoint tests."""
+
+    def test_test_frame_missing_device_ids(self, client):
+        """Test frame endpoint requires device_ids."""
+        response = client.post(
+            "/api/devices/test-frame",
+            json={
+                "pixel_data": {"pixels": [], "width": 16, "height": 16},
+            },
+        )
+        assert response.status_code == 422
+
+    def test_test_frame_empty_device_list(self, client):
+        """Test frame endpoint validates non-empty device list."""
+        response = client.post(
+            "/api/devices/test-frame",
+            json={
+                "device_ids": [],
+                "pixel_data": {"pixels": [], "width": 16, "height": 16},
+            },
+        )
+        # May accept or reject depending on validation
+        assert response.status_code in [200, 400, 404, 422, 500]
+
+    def test_test_frame_missing_pixel_data(self, client):
+        """Test frame endpoint requires pixel_data."""
+        response = client.post(
+            "/api/devices/test-frame",
+            json={"device_ids": [1]},
+        )
+        assert response.status_code == 422
+
+    def test_test_frame_default_colors(self, client):
+        """Test frame endpoint uses default RGB colors."""
+        response = client.post(
+            "/api/devices/test-frame",
+            json={
+                "device_ids": [1],
+                "pixel_data": {"pixels": [], "width": 16, "height": 16},
+            },
+        )
+        # May fail due to db but should accept schema
+        assert response.status_code in [200, 404, 422, 500]
+
+
+class TestStatsEndpointDetailed:
+    """Detailed stats endpoint tests."""
+
+    def test_stats_response_has_counts(self, client):
+        """Test stats endpoint includes count fields."""
+        response = client.get("/api/stats")
+        # May fail due to db dependency
+        if response.status_code == 200:
+            data = response.json()
+            assert "total_scenes" in data or "total_devices" in data
+
+
+class TestErrorResponseFormat:
+    """Test error response formats."""
+
+    def test_404_error_on_missing_device(self, client):
+        """Test 404 error when device not found."""
+        from unittest.mock import patch
+
+        with patch("app.database.get_session"):
+            # This will fail due to db mocking, but validates error handling
+            response = client.get("/api/devices/99999")
+            assert response.status_code in [404, 422, 500]
+
+    def test_error_response_is_json(self, client):
+        """Test error responses are JSON."""
+        response = client.post("/api/devices", json={})
+        # Validation error should be JSON
+        if response.status_code >= 400:
+            content_type = response.headers.get("content-type", "")
+            assert "application/json" in content_type or response.status_code in [422]

@@ -18,6 +18,28 @@ from app.database import Base, get_session  # noqa: E402
 from main import app  # noqa: E402
 
 
+def create_scene_meta(
+    scene_id: int = 1,
+    name: str = "Test Scene",
+    entity_id: str = "switch.test_scene",
+    frame_count: int = 10,
+    matrix_width: int = 16,
+    matrix_height: int = 16,
+    loop_mode: str = "once",
+    device_count: int = 1,
+) -> dict:
+    """Helper to create properly formatted scene metadata."""
+    return {
+        "name": name,
+        "entity_id": entity_id,
+        "frame_count": frame_count,
+        "matrix_width": matrix_width,
+        "matrix_height": matrix_height,
+        "loop_mode": loop_mode,
+        "device_count": device_count,
+    }
+
+
 @pytest.fixture(scope="function")
 async def test_db_engine():
     """Create an in-memory SQLite database engine for testing."""

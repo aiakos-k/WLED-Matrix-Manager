@@ -4,6 +4,7 @@ import sys  # noqa: E402 – needed before path manipulation
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import aiohttp
 import pytest
 
 # Add backend directory to path
@@ -290,3 +291,385 @@ class TestDeviceControllerConstants:
         """Test protocol identifier constants."""
         assert DeviceController.PROTOCOL_JSON == "json_api"
         assert DeviceController.PROTOCOL_UDP_DNRGB == "udp_dnrgb"
+
+
+class TestGenerateWLEDCommandAdvanced:
+    """Advanced tests for WLED command generation."""
+
+    def test_generate_command_max_brightness(self):
+        """Should handle maximum brightness value."""
+        pixel_data = {
+            "pixels": [{"index": 0, "color": [255, 0, 0]}],
+            "width": 1,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(pixel_data, brightness=255)
+
+        assert result["bri"] == 255
+
+    def test_generate_command_zero_brightness(self):
+        """Should handle zero brightness."""
+        pixel_data = {
+            "pixels": [{"index": 0, "color": [255, 0, 0]}],
+            "width": 1,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(pixel_data, brightness=0)
+
+        assert result["bri"] == 0
+
+    def test_generate_command_color_multiplier_zero(self):
+        """Should handle zero color multipliers."""
+        pixel_data = {
+            "pixels": [{"index": 0, "color": [255, 0, 0]}],
+            "width": 1,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(pixel_data, color_r=0, color_g=0, color_b=0)
+
+        # Should produce command with black color
+        assert isinstance(result, dict)
+
+    def test_generate_command_color_multiplier_max(self):
+        """Should handle maximum color multipliers."""
+        pixel_data = {
+            "pixels": [{"index": 0, "color": [255, 0, 0]}],
+            "width": 1,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(
+            pixel_data, color_r=100, color_g=100, color_b=100
+        )
+
+        assert isinstance(result, dict)
+
+    def test_generate_command_sparse_pixels(self):
+        """Should handle sparse pixel indices."""
+        pixel_data = {
+            "pixels": [
+                {"index": 0, "color": [255, 0, 0]},
+                {"index": 10, "color": [0, 255, 0]},
+                {"index": 20, "color": [0, 0, 255]},
+            ],
+            "width": 25,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(pixel_data)
+
+        assert isinstance(result, dict)
+        assert result["on"] is True
+
+    def test_generate_command_no_color_field(self):
+        """Should handle pixels without color field."""
+        pixel_data = {
+            "pixels": [{"index": 0}],  # Missing color
+            "width": 1,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(pixel_data)
+
+        assert isinstance(result, dict)
+
+    def test_generate_command_no_index_field(self):
+        """Should handle pixels without index field."""
+        pixel_data = {
+            "pixels": [{"color": [255, 0, 0]}],  # Missing index
+            "width": 1,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(pixel_data)
+
+        assert isinstance(result, dict)
+
+    def test_generate_command_negative_index(self):
+        """Should handle negative indices gracefully."""
+        pixel_data = {
+            "pixels": [
+                {"index": -1, "color": [255, 0, 0]},
+                {"index": 0, "color": [0, 255, 0]},
+            ],
+            "width": 1,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(pixel_data)
+
+        assert isinstance(result, dict)
+
+    def test_generate_command_unsorted_indices(self):
+        """Should handle unsorted pixel indices."""
+        pixel_data = {
+            "pixels": [
+                {"index": 5, "color": [255, 0, 0]},
+                {"index": 2, "color": [0, 255, 0]},
+                {"index": 10, "color": [0, 0, 255]},
+            ],
+            "width": 11,
+            "height": 1,
+        }
+
+        result = DeviceController.generate_wled_command(pixel_data)
+
+        led_data = result["seg"]["i"]
+        # Should process in sorted order
+        assert isinstance(led_data, list)
+
+
+class TestSendUDPDNRGBAdvanced:
+    """Advanced tests for UDP DNRGB protocol."""
+
+    def test_send_udp_dnrgb_max_leds(self):
+        """Should handle maximum LED count per matrix."""
+        with patch("app.device_controller.socket.socket") as mock_socket_class:
+            with patch("app.device_controller.time.sleep"):
+                mock_sock = MagicMock()
+                mock_socket_class.return_value = mock_sock
+
+                # 256x256 matrix = 65536 LEDs
+                pixel_data = {
+                    "pixels": [{"index": 0, "color": [255, 0, 0]}],
+                    "width": 256,
+                    "height": 256,
+                }
+
+                result = DeviceController.send_udp_dnrgb("192.168.1.100", pixel_data)
+
+                assert result is True
+                # Should chunk into multiple packets
+                assert mock_sock.sendto.call_count > 1
+
+    def test_send_udp_dnrgb_single_pixel(self):
+        """Should handle single pixel."""
+        with patch("app.device_controller.socket.socket") as mock_socket_class:
+            with patch("app.device_controller.time.sleep"):
+                mock_sock = MagicMock()
+                mock_socket_class.return_value = mock_sock
+
+                pixel_data = {
+                    "pixels": [{"index": 0, "color": [255, 0, 0]}],
+                    "width": 1,
+                    "height": 1,
+                }
+
+                result = DeviceController.send_udp_dnrgb("192.168.1.100", pixel_data)
+
+                assert result is True
+
+    def test_send_udp_dnrgb_color_range_low(self):
+        """Should adjust brightness for low color values."""
+        with patch("app.device_controller.socket.socket") as mock_socket_class:
+            with patch("app.device_controller.time.sleep"):
+                mock_sock = MagicMock()
+                mock_socket_class.return_value = mock_sock
+
+                # Dark color (perceived < 50)
+                pixel_data = {
+                    "pixels": [{"index": 0, "color": [10, 10, 10]}],
+                    "width": 16,
+                    "height": 16,
+                }
+
+                result = DeviceController.send_udp_dnrgb("192.168.1.100", pixel_data)
+
+                assert result is True
+
+    def test_send_udp_dnrgb_color_range_mid(self):
+        """Should adjust brightness for mid-range color values."""
+        with patch("app.device_controller.socket.socket") as mock_socket_class:
+            with patch("app.device_controller.time.sleep"):
+                mock_sock = MagicMock()
+                mock_socket_class.return_value = mock_sock
+
+                # Mid-range color (50 < perceived < 150)
+                pixel_data = {
+                    "pixels": [{"index": 0, "color": [100, 100, 100]}],
+                    "width": 16,
+                    "height": 16,
+                }
+
+                result = DeviceController.send_udp_dnrgb("192.168.1.100", pixel_data)
+
+                assert result is True
+
+    def test_send_udp_dnrgb_color_range_high(self):
+        """Should adjust brightness for high color values."""
+        with patch("app.device_controller.socket.socket") as mock_socket_class:
+            with patch("app.device_controller.time.sleep"):
+                mock_sock = MagicMock()
+                mock_socket_class.return_value = mock_sock
+
+                # Bright color (perceived > 150)
+                pixel_data = {
+                    "pixels": [{"index": 0, "color": [255, 200, 150]}],
+                    "width": 16,
+                    "height": 16,
+                }
+
+                result = DeviceController.send_udp_dnrgb("192.168.1.100", pixel_data)
+
+                assert result is True
+
+    def test_send_udp_dnrgb_custom_color_multiplier(self):
+        """Should apply custom color multipliers."""
+        with patch("app.device_controller.socket.socket") as mock_socket_class:
+            with patch("app.device_controller.time.sleep"):
+                mock_sock = MagicMock()
+                mock_socket_class.return_value = mock_sock
+
+                pixel_data = {
+                    "pixels": [{"index": 0, "color": [100, 100, 100]}],
+                    "width": 16,
+                    "height": 16,
+                }
+
+                result = DeviceController.send_udp_dnrgb(
+                    "192.168.1.100",
+                    pixel_data,
+                    color_r=50,
+                    color_g=75,
+                    color_b=100,
+                )
+
+                assert result is True
+
+    def test_send_udp_dnrgb_framebuffer_boundaries(self):
+        """Should handle pixel data at matrix boundaries."""
+        with patch("app.device_controller.socket.socket") as mock_socket_class:
+            with patch("app.device_controller.time.sleep"):
+                mock_sock = MagicMock()
+                mock_socket_class.return_value = mock_sock
+
+                # Pixels at edges of 16x16 matrix
+                pixel_data = {
+                    "pixels": [
+                        {"index": 0, "color": [255, 0, 0]},  # Top-left
+                        {"index": 15, "color": [0, 255, 0]},  # Top-right
+                        {"index": 240, "color": [0, 0, 255]},  # Bottom-left
+                        {"index": 255, "color": [255, 255, 0]},  # Bottom-right
+                    ],
+                    "width": 16,
+                    "height": 16,
+                }
+
+                result = DeviceController.send_udp_dnrgb("192.168.1.100", pixel_data)
+
+                assert result is True
+
+    def test_send_udp_dnrgb_socket_buffer_config(self):
+        """Should configure socket send buffer."""
+        with patch("app.device_controller.socket.socket") as mock_socket_class:
+            with patch("app.device_controller.time.sleep"):
+                mock_sock = MagicMock()
+                mock_socket_class.return_value = mock_sock
+
+                pixel_data = {
+                    "pixels": [{"index": 0, "color": [255, 0, 0]}],
+                    "width": 16,
+                    "height": 16,
+                }
+
+                DeviceController.send_udp_dnrgb("192.168.1.100", pixel_data)
+
+                # Verify socket options set
+                mock_sock.setsockopt.assert_called()
+
+
+class TestJSONCommandAdvanced:
+    """Advanced tests for JSON API."""
+
+    @pytest.mark.asyncio
+    async def test_send_json_command_url_construction(self):
+        """Should construct correct URL."""
+        with patch("aiohttp.ClientSession") as mock_session_class:
+            mock_session = AsyncMock()
+            mock_session_class.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_session_class.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            mock_response = AsyncMock()
+            mock_response.raise_for_status = MagicMock()
+
+            mock_session.post = AsyncMock()
+            mock_session.post.return_value.__aenter__ = AsyncMock(return_value=mock_response)
+            mock_session.post.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            await DeviceController.send_json_command("192.168.1.100", {"on": True})
+
+            # Verify URL construction
+            call_args = mock_session.post.call_args
+            url = call_args[0][0]
+            assert "192.168.1.100" in url
+            assert "/json/state" in url
+
+    @pytest.mark.asyncio
+    async def test_send_json_command_includes_command(self):
+        """Should include command in POST body."""
+        with patch("aiohttp.ClientSession") as mock_session_class:
+            mock_session = AsyncMock()
+            mock_session_class.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_session_class.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            mock_response = AsyncMock()
+            mock_response.raise_for_status = MagicMock()
+
+            mock_session.post = AsyncMock()
+            mock_session.post.return_value.__aenter__ = AsyncMock(return_value=mock_response)
+            mock_session.post.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            command = {"on": True, "bri": 255}
+            await DeviceController.send_json_command("192.168.1.100", command)
+
+            # Verify command in POST
+            call_args = mock_session.post.call_args
+            assert call_args[1]["json"] == command
+
+
+class TestHealthCheckAdvanced:
+    """Advanced tests for health check."""
+
+    @pytest.mark.asyncio
+    async def test_check_health_uses_info_endpoint(self):
+        """Should use /json/info endpoint."""
+        with patch("aiohttp.ClientSession") as mock_session_class:
+            mock_session = AsyncMock()
+            mock_session_class.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_session_class.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            mock_response = AsyncMock()
+            mock_response.raise_for_status = MagicMock()
+
+            mock_session.get = AsyncMock()
+            mock_session.get.return_value.__aenter__ = AsyncMock(return_value=mock_response)
+            mock_session.get.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            await DeviceController.check_health("192.168.1.100")
+
+            # Verify URL construction
+            call_args = mock_session.get.call_args
+            url = call_args[0][0]
+            assert "/json/info" in url
+
+    @pytest.mark.asyncio
+    async def test_check_health_http_error(self):
+        """Should handle HTTP errors."""
+        with patch("aiohttp.ClientSession") as mock_session_class:
+            mock_session = AsyncMock()
+            mock_session_class.return_value.__aenter__ = AsyncMock(return_value=mock_session)
+            mock_session_class.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            mock_response = AsyncMock()
+            mock_response.raise_for_status = MagicMock(side_effect=aiohttp.ClientError())
+
+            mock_session.get = AsyncMock()
+            mock_session.get.return_value.__aenter__ = AsyncMock(return_value=mock_response)
+            mock_session.get.return_value.__aexit__ = AsyncMock(return_value=None)
+
+            result = await DeviceController.check_health("192.168.1.100")
+
+            assert result is False

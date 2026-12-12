@@ -1,4 +1,20 @@
 <!-- https://contributors.home-assistant.io/apps/reference/#keeping-a-changelog -->
+## 0.11.0
+
+**Quality Gates: Phase I - Infrastructure Stabilization**
+
+- Stabilize backend test suite to 100% pass rate (377/377 tests passing)
+  - Fix mock initialization in `test_ha_entity_sync.py` (23 tests)
+  - Fix database fixture dependency in `test_router_endpoints.py` (25 tests)
+  - Align endpoint test assertions with actual API behavior (3 tests)
+- Increase test coverage to 69% (up from 25%)
+  - 100% coverage: `binary_format.py`, `models.py`
+  - 94% coverage: `device_controller.py`
+  - 91% coverage: `image_converter.py`
+  - 76% coverage: `ha_client.py`
+- Fix code formatting and linting violations (Ruff)
+- Establish stable baseline for Phase II (Coverage Expansion)
+
 ## 0.10.2
 
 - Fix the broken user interface after an add-on update: `index.html` is now

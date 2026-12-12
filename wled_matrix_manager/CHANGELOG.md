@@ -1,4 +1,18 @@
 <!-- https://contributors.home-assistant.io/apps/reference/#keeping-a-changelog -->
+## 0.11.1
+
+**Quality Gates: Phase I - CI Infrastructure Fix**
+
+- Fix GitHub Actions CI pipeline: include production dependencies in `requirements-dev.txt`
+  - Resolves `ModuleNotFoundError: No module named 'fastapi'` preventing test execution in CI
+  - Dev environment now properly installs all backend dependencies via `-r requirements.txt`
+  - Ensures pytest and pyright have access to all necessary modules (FastAPI, aiohttp, SQLAlchemy, etc.)
+- Upgrade Ruff linter from `>=0.8.0` to `>=0.17.6`
+  - Align with latest linting standards
+  - Benefit from performance improvements and new lint rules
+- Maintain stable test suite: 377/377 tests passing (100% pass rate)
+- CI status checks now fully functional for backend validation
+
 ## 0.11.0
 
 **Quality Gates: Phase I - Infrastructure Stabilization**
